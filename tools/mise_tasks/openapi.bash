@@ -9,11 +9,22 @@ if [[ "${usage_server_only:-}" == "true" && "${usage_gateway_only:-}" == "true" 
     exit 2
 fi
 
-if [[ "${usage_gateway_only:-}" != "true" ]]; then
+if [[ "${usage_gateway_only:-}" != "true" && "${usage_server_only:-}" != "true" ]]; then
     mise exec -- uv lock --check --project .
     mise exec -- uv run --frozen --project . --package sie-server \
-        sie-server openapi --output packages/sie_server/openapi.json
-fi
-if [[ "${usage_server_only:-}" != "true" ]]; then
-    mise exec -- cargo run --quiet --manifest-path packages/sie_gateway/Cargo.toml -- openapi --output packages/sie_gateway/openapi.json
+        sie-server openapi --output packages/sie_server/openapi.json &
+    pid_server=$!
+    mise exec -- cargo run --quiet --manifest-path packages/sie_gateway/Cargo.toml -- openapi --output packages/sie_gateway/openapi.json &
+    pid_gateway=$!
+    wait "$pid_server"
+    wait "$pid_gateway"
+else
+    if [[ "${usage_gateway_only:-}" != "true" ]]; then
+        mise exec -- uv lock --check --project .
+        mise exec -- uv run --frozen --project . --package sie-server \
+            sie-server openapi --output packages/sie_server/openapi.json
+    fi
+    if [[ "${usage_server_only:-}" != "true" ]]; then
+        mise exec -- cargo run --quiet --manifest-path packages/sie_gateway/Cargo.toml -- openapi --output packages/sie_gateway/openapi.json
+    fi
 fi

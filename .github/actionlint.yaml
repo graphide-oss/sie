@@ -4,3 +4,8 @@ self-hosted-runner:
     - blacksmith-4vcpu-ubuntu-2404
     - blacksmith-8vcpu-ubuntu-2404
     - blacksmith-16vcpu-ubuntu-2404
+    - graphide-linux-x64-2
+    - graphide-linux-x64-4
+    - graphide-linux-x64-8
+    - graphide-linux-x64-16
+    - graphide-linux-x64-32

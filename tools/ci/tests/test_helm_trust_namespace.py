@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,8 @@ import yaml
 
 from tools.ci.tests.test_helm_render import ROOT, render_chart, rendered_documents
 from tools.mise_tasks import helm
+
+_HELM_CMD = [helm_bin] if (helm_bin := shutil.which("helm")) else ["mise", "exec", "--", "helm"]
 
 
 def trust_values(
@@ -87,10 +90,7 @@ def test_trust_tls_uses_the_actual_helm_release_namespace(tmp_path: Path, child_
     values_file.write_text(yaml.safe_dump(trust_values(namespace=child_namespace, workload_namespace="workers")))
     result = subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "custom-release",
             str(helm.CHART_DIR),

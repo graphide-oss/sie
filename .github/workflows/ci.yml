@@ -25,7 +25,7 @@ concurrency:
 jobs:
   policy:
     name: CI / Policy
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -39,6 +39,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1 python uv github:rhysd/actionlint
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - run: >-
           mise exec --no-deps python uv github:rhysd/actionlint -- uv run --frozen --project . pytest -q
           tools/ci/tests/test_required_ci.py tools/ci/tests/test_public_tree.py
@@ -49,7 +55,7 @@ jobs:
 
   bootstrap:
     name: CI / Fresh bootstrap
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 60
     env:
       UV_NO_CACHE: "1"
@@ -75,8 +81,11 @@ jobs:
 
   python:
     name: CI / Python
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 60
+    env:
+      SIE_PYTEST_WORKERS: "16"
+      SIE_PARALLEL_INTEGRATIONS: "1"
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -88,6 +97,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - run: mise run sync
       - run: mise run lint
       - run: mise run typecheck
@@ -104,34 +119,41 @@ jobs:
           mise exec -- uv run --frozen --project . --no-sync ruff check --select E,F,I,UP,B tools/ci
           mise exec -- uv run --frozen --project . --no-sync ruff check --select E9,F63,F7,F82 tools/mise_tasks
           mise exec -- uv run --frozen --project . --no-sync pytest -q tools/ci/tests --ignore tools/ci/tests/test_required_ci.py --ignore tools/ci/tests/test_public_tree.py --ignore tools/ci/tests/test_helm_render.py --ignore tools/ci/tests/test_helm_dependency_credentials.py --ignore tools/ci/tests/test_helm_trust_namespace.py
-      - name: OpenCode example checker and gate
-        working-directory: examples/coding-agent-opencode
+      - name: Example checkers and gates
         run: |
-          mise exec -- uv lock --check
-          mise exec -- uv run --frozen ruff format --check .
-          mise exec -- uv run --frozen ruff check .
-          mise exec -- uv run --frozen pytest -q
-      - name: Claude Code example gate
-        working-directory: examples/coding-agent-claude-code
-        run: |
-          mise exec -- uv lock --check
-          mise exec -- uv run --frozen ruff format --check .
-          mise exec -- uv run --frozen ruff check .
-          mise exec -- uv run --frozen pytest -q
-      - name: Codex example gate
-        working-directory: examples/coding-agent-codex
-        run: |
-          mise exec -- uv lock --check
-          mise exec -- uv run --frozen ruff format --check .
-          mise exec -- uv run --frozen ruff check .
-          mise exec -- uv run --frozen pytest -q
-      - name: System One example checker
-        working-directory: examples/systemone-local
-        run: |
-          mise exec -- uv lock --check
-          mise exec -- uv run --frozen ruff format --check .
-          mise exec -- uv run --frozen ruff check .
-          mise exec -- uv run --frozen pytest -q
+          set -euo pipefail
+          log_dir="$(mktemp -d)"
+          trap 'rm -rf "$log_dir"' EXIT
+          examples=(
+            examples/coding-agent-opencode
+            examples/coding-agent-claude-code
+            examples/coding-agent-codex
+            examples/systemone-local
+          )
+          pids=()
+          for dir in "${examples[@]}"; do
+            name="$(basename "$dir")"
+            (
+              cd "$dir"
+              mise exec -- uv lock --check
+              mise exec -- uv run --frozen ruff format --check .
+              mise exec -- uv run --frozen ruff check .
+              mise exec -- uv run --frozen pytest -q
+            ) >"${log_dir}/${name}.log" 2>&1 &
+            pids+=("$!")
+          done
+          rc=0
+          for i in "${!pids[@]}"; do
+            name="$(basename "${examples[$i]}")"
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "--- ${name} ---"
+            cat "${log_dir}/${name}.log"
+            if [[ "$status" -ne 0 ]]; then
+              rc=1
+            fi
+          done
+          exit "$rc"
       - name: Restore the chart dependencies
         id: helm-charts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -146,8 +168,10 @@ jobs:
 
   python-server-tests:
     name: CI / Python server tests (${{ matrix.shard }})
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 60
+    env:
+      SIE_PYTEST_WORKERS: "16"
     strategy:
       fail-fast: false
       matrix:
@@ -168,6 +192,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - name: Offline server unit tests
         env:
           HF_HUB_OFFLINE: "1"
@@ -176,7 +206,7 @@ jobs:
 
   bundle-resolution:
     name: CI / Bundle resolution
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -189,6 +219,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - run: mise run sync
       - name: Verify saved bundle closures and input drift
         run: mise exec -- uv run --frozen --project . --no-sync python tools/ci/bundle_lock.py check
@@ -202,7 +238,7 @@ jobs:
 
   typescript:
     name: CI / TypeScript
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -236,7 +272,7 @@ jobs:
 
   rust-checks:
     name: CI / Rust checks
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -257,6 +293,14 @@ jobs:
           # rustup's default home, so this entry needs its own key.
           cache_key_prefix: mise-rust
           cache: true
+      - name: Restore Cargo build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            packages/sie_server_rust/target
+          key: cargo-checks-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'packages/sie_server_rust/Cargo.lock', 'mise.toml') }}
+          restore-keys: cargo-checks-${{ runner.os }}-
       - run: mise run rust-fmt -- --check
       - run: mise run rust-check
       - run: mise run rust-clippy
@@ -272,8 +316,10 @@ jobs:
 
   rust-tests:
     name: CI / Rust tests
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 90
+    env:
+      SIE_RUST_TESTS_PARALLEL: "1"
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
@@ -293,6 +339,21 @@ jobs:
           # rustup's default home, so this entry needs its own key.
           cache_key_prefix: mise-rust
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
+      - name: Restore Cargo test build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target
+            target-cloud
+            packages/sie_server_rust/target
+          key: cargo-tests-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'packages/sie_server_rust/Cargo.lock', 'mise.toml') }}
+          restore-keys: cargo-tests-${{ runner.os }}-
       - run: mise run sync
       - run: mise exec -- uv run --frozen --project . --no-sync python tools/ci/rust_tests.py
       - name: Preserve diagnostics
@@ -306,19 +367,36 @@ jobs:
 
   contracts:
     name: CI / Contracts
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+      - name: Keep the Rust toolchain inside the directory mise-action caches
+        run: |
+          echo "RUSTUP_HOME=$HOME/.local/share/mise/rustup" >> "$GITHUB_ENV"
+          echo "CARGO_HOME=$HOME/.local/share/mise/cargo" >> "$GITHUB_ENV"
       - run: bash tools/ci/mise_binary.bash
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
           version: 2026.5.5
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
+          cache_key_prefix: mise-rust
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
+      - name: Restore Cargo gateway build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-contracts-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'mise.toml') }}
+          restore-keys: cargo-contracts-${{ runner.os }}-
       - run: mise run sync
       - run: mise run openapi
       - run: >-
@@ -331,7 +409,7 @@ jobs:
 
   helm:
     name: CI / Helm
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -344,6 +422,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - name: Restore the chart dependencies
         id: helm-charts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -380,7 +464,7 @@ jobs:
 
   live-sdk:
     name: CI / Live SDK CPU
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -393,6 +477,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - run: mise run sync
       - name: Restore the pnpm workspace
         id: pnpm-modules
@@ -425,12 +515,21 @@ jobs:
 
   cpu-stack:
     name: CI / CPU containers
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-32
     timeout-minutes: 180
+    env:
+      SIE_DOCKER_CACHE_DIR: /tmp/buildx-cache
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
         with:
           persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Restore BuildKit cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/buildx-cache
+          key: buildx-cpu-stack-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'packages/sie_server_rust/Cargo.lock', 'uv.lock', 'packages/sie_server/Dockerfile.cpu', 'packages/sie_gateway/Dockerfile', 'packages/sie_server_sidecar/Dockerfile', 'packages/sie_server_rust/Dockerfile', 'packages/sie_config/Dockerfile', 'packages/sie_mcp/Dockerfile') }}
+          restore-keys: buildx-cpu-stack-${{ runner.os }}-
       - run: bash tools/ci/mise_binary.bash
       - uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2
         with:
@@ -438,6 +537,12 @@ jobs:
           sha256: 3aaab5c05a8a94a93b42b4f581779bbd5c44ddb251e7f3639fc671ec5c6aab8a
           install_args: --jobs=1
           cache: true
+      - name: Restore uv cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/sie/uv
+          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-cache-${{ runner.os }}-
       - run: mise run cpu-stack
       - name: Preserve diagnostics
         if: always()
@@ -466,7 +571,7 @@ jobs:
     name: CI / Required
     if: ${{ always() }}
     needs: [policy, bootstrap, python, python-server-tests, bundle-resolution, typescript, rust-checks, rust-tests, contracts, helm, live-sdk, cpu-stack, python-distributions, npm-distributions]
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: graphide-linux-x64-16
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5

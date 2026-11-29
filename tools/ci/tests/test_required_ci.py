@@ -66,7 +66,10 @@ def test_ci_mandatory_graph_and_permissions():
         assert "environment" not in jobs[name]
         assert "secrets" not in jobs[name]
         if "runs-on" in jobs[name]:
-            assert re.fullmatch(r"blacksmith-[248]vcpu-ubuntu-2404", jobs[name]["runs-on"])
+            assert re.fullmatch(
+                r"(?:blacksmith-[248]vcpu-ubuntu-2404|graphide-linux-x64-(?:2|4|8|16|32))",
+                jobs[name]["runs-on"],
+            )
         for step in jobs[name].get("steps", []):
             if "uses" in step:
                 assert re.fullmatch(r"[\w/-]+@[a-f0-9]{40}", step["uses"])

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -192,6 +193,20 @@ def alias_plan(
     return tuple(plan)
 
 
+def _buildx_cache_args(cache_name: str) -> list[str]:
+    cache_root = os.environ.get("SIE_DOCKER_CACHE_DIR", "").strip()
+    if not cache_root:
+        return []
+    src = Path(cache_root) / cache_name
+    dest = Path(f"{cache_root}-new") / cache_name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    args: list[str] = []
+    if (src / "index.json").is_file():
+        args.extend(["--cache-from", f"type=local,src={src}"])
+    args.extend(["--cache-to", f"type=local,dest={dest},mode=max"])
+    return args
+
+
 def build_server_command(
     *,
     registry: str,
@@ -222,6 +237,7 @@ def build_server_command(
         "org.opencontainers.image.source=https://github.com/superlinked/sie",
         "--tag",
         server_image(registry, version, target),
+        *_buildx_cache_args(f"sie-server-{target.platform}-{target.bundle}"),
         *LOAD_IMAGE,
         ".",
     ]
@@ -262,6 +278,7 @@ def build_service_command(
         [
             "--tag",
             singleton_image(registry, version, service),
+            *_buildx_cache_args(service),
             *LOAD_IMAGE,
             ".",
         ]

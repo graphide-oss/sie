@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -172,6 +173,18 @@ def build_images(registry: str, revision: str, logs: Path) -> None:
                 failed.append(name)
     if failed:
         raise RuntimeError(f"Docker build failed for {', '.join(failed)}")
+    cache_root = os.environ.get("SIE_DOCKER_CACHE_DIR", "").strip()
+    if cache_root:
+        new_root = Path(f"{cache_root}-new")
+        cur_root = Path(cache_root)
+        if new_root.is_dir():
+            cur_root.mkdir(parents=True, exist_ok=True)
+            for child in new_root.iterdir():
+                target = cur_root / child.name
+                if target.exists():
+                    shutil.rmtree(target)
+                shutil.move(str(child), str(target))
+            shutil.rmtree(new_root, ignore_errors=True)
 
 
 def main() -> None:

@@ -21,14 +21,43 @@ echo ""
 # (each integration has its own conftest with framework-specific fixtures).
 # The root pyproject.toml addopts filter out @pytest.mark.integration tests
 # so only fast, mocked-SIE-server tests run here.
-for dir in integrations/sie_{chroma,cognee,crewai,dspy,haystack,lancedb,langchain,llamaindex,qdrant,weaviate}/tests; do
-  name=$(echo "$dir" | cut -d/ -f2)
-  echo "--- ${name} ---"
-  if ! mise exec -- uv run --frozen --project "${dir%/tests}" --no-sync pytest -c pyproject.toml "${dir}" -q; then
-    rc=1
-  fi
-  echo ""
-done
+if [[ "${SIE_PARALLEL_INTEGRATIONS:-}" == "1" ]]; then
+  log_dir="$(mktemp -d)"
+  trap 'rm -rf "$log_dir"' EXIT
+  pids=()
+  names=()
+  for dir in integrations/sie_{chroma,cognee,crewai,dspy,haystack,lancedb,langchain,llamaindex,qdrant,weaviate}/tests; do
+    name=$(echo "$dir" | cut -d/ -f2)
+    names+=("$name")
+    (
+      OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false \
+        mise exec -- uv run --frozen --project "${dir%/tests}" --no-sync pytest -c pyproject.toml "${dir}" -q \
+        >"${log_dir}/${name}.log" 2>&1
+    ) &
+    pids+=("$!")
+  done
+  for i in "${!pids[@]}"; do
+    name="${names[$i]}"
+    pid="${pids[$i]}"
+    status=0
+    wait "$pid" || status=$?
+    echo "--- ${name} ---"
+    cat "${log_dir}/${name}.log"
+    echo ""
+    if [[ "$status" -ne 0 ]]; then
+      rc=1
+    fi
+  done
+else
+  for dir in integrations/sie_{chroma,cognee,crewai,dspy,haystack,lancedb,langchain,llamaindex,qdrant,weaviate}/tests; do
+    name=$(echo "$dir" | cut -d/ -f2)
+    echo "--- ${name} ---"
+    if ! mise exec -- uv run --frozen --project "${dir%/tests}" --no-sync pytest -c pyproject.toml "${dir}" -q; then
+      rc=1
+    fi
+    echo ""
+  done
+fi
 
 if [[ "${usage_python_only:-}" == "true" ]]; then
   exit "$rc"

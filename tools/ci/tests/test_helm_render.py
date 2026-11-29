@@ -19,6 +19,7 @@ import yaml
 from tools.mise_tasks import helm
 
 ROOT = Path(__file__).resolve().parents[3]
+_HELM_CMD = [helm_bin] if (helm_bin := shutil.which("helm")) else ["mise", "exec", "--", "helm"]
 WORKER_TEMPLATE = "templates/worker-statefulset.yaml"
 KEDA_APPLY_TEMPLATE = "templates/keda-scaledobject.yaml"
 KEDA_CLEANUP_TEMPLATE = "templates/keda-lifecycle.yaml"
@@ -69,7 +70,7 @@ def test_helm_reads_a_values_file_back_as_the_values_written(tmp_path: Path) -> 
     values_file = tmp_path / "echo-values.json"
     values_file.write_text(values_json({"strings": strings, "keyed": dict.fromkeys(strings, 1)}), encoding="utf-8")
     result = subprocess.run(
-        ["mise", "exec", "--", "helm", "template", "echo", str(chart), "-f", str(values_file)],
+        [*_HELM_CMD, "template", "echo", str(chart), "-f", str(values_file)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -90,10 +91,7 @@ def render_template(tmp_path: Path, values: dict, template: str) -> subprocess.C
     values_file.write_text(values_json(values), encoding="utf-8")
     return subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "sie",
             str(helm.CHART_DIR),
@@ -136,7 +134,7 @@ def render_collector_config(tmp_path: Path, *, remote_enabled: bool = True) -> t
     }
     (chart / "values.yaml").write_text(values_json(values), encoding="utf-8")
     rendered = subprocess.run(  # noqa: S603 - fixed local Helm test chart
-        ["mise", "exec", "--", "helm", "template", "test", str(chart)],  # noqa: S607 - mise-managed Helm
+        [*_HELM_CMD, "template", "test", str(chart)],  # noqa: S607 - mise-managed Helm
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -383,10 +381,7 @@ def render_chart(tmp_path: Path, values: dict, overlays: tuple[str, ...] = ()) -
     overlay_args = [arg for overlay in overlays for arg in ("-f", str(helm.CHART_DIR / overlay))]
     return subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "sie",
             str(helm.CHART_DIR),
@@ -747,7 +742,7 @@ def test_reused_token_must_exist_and_have_at_least_32_characters(
         encoding="utf-8",
     )
     result = subprocess.run(
-        ["mise", "exec", "--", "helm", "template", "check", str(chart)],
+        [*_HELM_CMD, "template", "check", str(chart)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -1143,10 +1138,7 @@ def render_with_ingress_classes(tmp_path: Path, values: dict, classes: list[dict
     values_file.write_text(values_json({**values, "ingressClassFixture": {"items": classes}}), encoding="utf-8")
     return subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "sie",
             str(chart),
@@ -1248,10 +1240,7 @@ def render_nats_chart(tmp_path: Path, values: dict, *extra: str) -> subprocess.C
     values_file.write_text(values_json(values), encoding="utf-8")
     return subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "sie",
             str(helm.CHART_DIR),
@@ -1490,7 +1479,7 @@ def test_reused_nats_password_must_be_32_letters_and_digits(tmp_path: Path, pass
         encoding="utf-8",
     )
     result = subprocess.run(
-        ["mise", "exec", "--", "helm", "template", "check", str(chart)],
+        [*_HELM_CMD, "template", "check", str(chart)],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -2595,10 +2584,7 @@ def test_an_extra_egress_port_range_set_on_the_command_line_renders(tmp_path: Pa
 
     result = subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "sie",
             str(helm.CHART_DIR),
@@ -3591,10 +3577,7 @@ def rendered_notes(tmp_path: Path, values: dict) -> str:
     values_file.write_text(values_json(values), encoding="utf-8")
     result = subprocess.run(
         [
-            "mise",
-            "exec",
-            "--",
-            "helm",
+            *_HELM_CMD,
             "template",
             "sie",
             str(chart),
@@ -4165,8 +4148,7 @@ def render_placement(tmp_path: Path, *layers: dict) -> subprocess.CompletedProce
         path.write_text(values_json(layer), encoding="utf-8")
         files += ["-f", str(path)]
     return subprocess.run(
-        ["mise", "exec", "--", "helm", "template", "sie", str(helm.CHART_DIR), "--namespace", "sie"]
-        + helm.validation_args(files),
+        [*_HELM_CMD, "template", "sie", str(helm.CHART_DIR), "--namespace", "sie"] + helm.validation_args(files),
         cwd=ROOT,
         capture_output=True,
         text=True,

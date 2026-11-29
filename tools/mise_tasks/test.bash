@@ -78,7 +78,10 @@ if [[ -n "${usage_model:-}" ]]; then
 fi
 
 echo "## Running public workspace tests"
-if [[ ${#ARGS[@]} -eq 0 ]]; then
+if [[ -n "${SIE_PYTEST_WORKERS:-}" && "${SIE_PYTEST_WORKERS}" -gt 1 && \
+      "${usage_collect_only:-}" != "true" && "${usage_coverage:-}" != "true" ]]; then
+    mise exec -- uv run --frozen --project . --no-sync python tools/mise_tasks/parallel_pytest.py ${ARGS[@]+"${ARGS[@]}"}
+elif [[ ${#ARGS[@]} -eq 0 ]]; then
     mise exec -- uv run --frozen --project . --no-sync pytest -c pyproject.toml
 else
     mise exec -- uv run --frozen --project . --no-sync pytest -c pyproject.toml ${ARGS[@]+"${ARGS[@]}"}
