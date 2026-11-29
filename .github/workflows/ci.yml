@@ -103,6 +103,15 @@ jobs:
           path: ~/.cache/sie/uv
           key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: uv-cache-${{ runner.os }}-
+      - name: Restore pytest-xdist plugin cache
+        id: xdist-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/pytest-xdist
+          key: pytest-xdist-${{ runner.os }}-py312-v1
+      - name: Prepare pytest-xdist plugin
+        if: steps.xdist-cache.outputs.cache-hit != 'true'
+        run: mise exec -- uv pip install --python "$(mise exec -- which python)" --target /tmp/pytest-xdist pytest-xdist
       - run: mise run sync
       - run: mise run lint
       - run: mise run typecheck
@@ -114,14 +123,20 @@ jobs:
         run: mise run test -- --ignore-glob 'packages/sie_server/tests/*'
       - run: mise run test-integrations -- --python-only
       - name: Public tooling syntax and tests
+        env:
+          PYTEST_ADDOPTS: "-n auto --dist loadscope"
         run: |
+          export PYTHONPATH="/tmp/pytest-xdist${PYTHONPATH:+:$PYTHONPATH}"
           mise exec -- uv run --frozen --project . --no-sync ruff format --check tools/ci
           mise exec -- uv run --frozen --project . --no-sync ruff check --select E,F,I,UP,B tools/ci
           mise exec -- uv run --frozen --project . --no-sync ruff check --select E9,F63,F7,F82 tools/mise_tasks
           mise exec -- uv run --frozen --project . --no-sync pytest -q tools/ci/tests --ignore tools/ci/tests/test_required_ci.py --ignore tools/ci/tests/test_public_tree.py --ignore tools/ci/tests/test_helm_render.py --ignore tools/ci/tests/test_helm_dependency_credentials.py --ignore tools/ci/tests/test_helm_trust_namespace.py
       - name: Example checkers and gates
+        env:
+          PYTEST_ADDOPTS: "-n auto --dist loadscope"
         run: |
           set -euo pipefail
+          export PYTHONPATH="/tmp/pytest-xdist${PYTHONPATH:+:$PYTHONPATH}"
           log_dir="$(mktemp -d)"
           trap 'rm -rf "$log_dir"' EXIT
           examples=(
@@ -164,14 +179,18 @@ jobs:
       - if: steps.helm-charts.outputs.cache-hit != 'true'
         run: mise run helm -- dependencies
       - name: Pinned collector privacy
-        run: mise exec -- uv run --frozen --project . --no-sync pytest -q -m docker tools/ci/tests/test_collector_*privacy.py
+        env:
+          PYTEST_ADDOPTS: "-n auto --dist loadscope"
+        run: |
+          export PYTHONPATH="/tmp/pytest-xdist${PYTHONPATH:+:$PYTHONPATH}"
+          mise exec -- uv run --frozen --project . --no-sync pytest -q -m docker tools/ci/tests/test_collector_*privacy.py
 
   python-server-tests:
     name: CI / Python server tests (${{ matrix.shard }})
     runs-on: graphide-linux-x64-32
     timeout-minutes: 60
     env:
-      SIE_PYTEST_WORKERS: "16"
+      SIE_PYTEST_WORKERS: "24"
     strategy:
       fail-fast: false
       matrix:
@@ -232,7 +251,7 @@ jobs:
         env:
           SIE_RUN_IMAGE_RESOLUTION: "1"
         run: |
-          SIE_BUNDLE_LOCK_UV="$(mise exec --no-deps uv@0.9.28 -- which uv)"
+          SIE_BUNDLE_LOCK_UV="$(find "$(mise where uv@0.9.28)" -name uv -type f -executable | head -n 1)"
           export SIE_BUNDLE_LOCK_UV
           mise exec -- uv run --frozen --project . --no-sync pytest -q packages/sie_server/tests/core/test_bundle_image_resolution.py
 
@@ -451,9 +470,25 @@ jobs:
           -f deploy/helm/sie-cluster/values-aws.yaml
           -f deploy/helm/sie-cluster/values-ha.yaml
           --set payloadStore.enabled=false >/dev/null
+      - name: Restore pytest-xdist plugin cache
+        id: xdist-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/pytest-xdist
+          key: pytest-xdist-${{ runner.os }}-py312-v1
+      - name: Prepare pytest-xdist plugin
+        run: |
+          if [ ! -d /tmp/pytest-xdist/xdist ]; then
+            mise exec -- uv pip install --python "$(mise exec -- which python)" --target /tmp/pytest-xdist pytest-xdist
+          fi
+          echo "PYTHONPATH=/tmp/pytest-xdist${PYTHONPATH:+:$PYTHONPATH}" >> "$GITHUB_ENV"
       - name: Chart render tests
+        env:
+          PYTEST_ADDOPTS: "-n auto --dist worksteal"
         run: mise exec -- uv run --frozen --project . pytest -q tools/ci/tests/test_helm_render.py
       - name: Dependency credential render tests
+        env:
+          PYTEST_ADDOPTS: "-n auto --dist worksteal"
         run: mise exec -- uv run --frozen --project . pytest -q tools/ci/tests/test_helm_dependency_credentials.py
       - name: Trust-manager namespace render tests
         run: mise exec -- uv run --frozen --project . pytest -q tools/ci/tests/test_helm_trust_namespace.py

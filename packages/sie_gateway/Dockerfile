@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=planner /app/recipe.json recipe.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
+    --mount=type=cache,id=cargo-target-gateway,target=/app/target \
     cargo chef cook --release --package sie-gateway --features sie-gateway/cloud-storage --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY packages/sie_audio_prep/ packages/sie_audio_prep/
@@ -27,7 +27,7 @@ COPY packages/sie_gateway/ packages/sie_gateway/
 COPY packages/sie_server_sidecar/ packages/sie_server_sidecar/
 COPY packages/sie_telemetry/ packages/sie_telemetry/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/app/target \
+    --mount=type=cache,id=cargo-target-gateway,target=/app/target \
     cargo build --release --locked --package sie-gateway --features sie-gateway/cloud-storage \
     && cp target/release/sie-gateway /usr/local/bin/sie-gateway
 

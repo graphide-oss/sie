@@ -97,14 +97,64 @@ def _run_parallel(logs: Path) -> None:
         for fut in compile_futures:
             fut.result()
 
+    sidecar_tests = sorted(p.stem for p in Path("packages/sie_server_sidecar/tests").glob("*.rs"))
+    sidecar_rest = [t for t in sidecar_tests if t not in {"integration_smoke", "nats_auth"}]
+    sidecar_rest_args = [arg for t in sidecar_rest for arg in ("--test", t)]
+    gateway_tests = sorted(p.stem for p in Path("packages/sie_gateway/tests").glob("*.rs"))
+    gateway_rest = [t for t in gateway_tests if t != "nats_auth"]
+    gateway_rest_args = [arg for t in gateway_rest for arg in ("--test", t)]
+
     test_jobs: list[tuple[str, list[str], str | None]] = [
         ("audio-prep", ["test", "--locked", "-p", "sie-audio-prep"], None),
         ("telemetry", ["test", "--locked", "-p", "sie-telemetry"], None),
-        ("gateway", ["test", "--locked", "-p", "sie-gateway"], None),
-        ("sidecar", ["test", "--locked", "-p", "sie-server-sidecar"], None),
+        ("gateway-unit", ["test", "--locked", "-p", "sie-gateway", "--lib", "--bins", *gateway_rest_args], None),
+        ("gateway-doc", ["test", "--locked", "-p", "sie-gateway", "--doc"], None),
+        ("gateway-nats-auth", ["test", "--locked", "-p", "sie-gateway", "--test", "nats_auth"], None),
         (
-            "sidecar-cloud",
-            ["test", "--locked", "-p", "sie-server-sidecar", "--features", "cloud-storage"],
+            "sidecar-unit",
+            ["test", "--locked", "-p", "sie-server-sidecar", "--lib", "--bins", *sidecar_rest_args],
+            None,
+        ),
+        ("sidecar-doc", ["test", "--locked", "-p", "sie-server-sidecar", "--doc"], None),
+        ("sidecar-smoke", ["test", "--locked", "-p", "sie-server-sidecar", "--test", "integration_smoke"], None),
+        ("sidecar-nats-auth", ["test", "--locked", "-p", "sie-server-sidecar", "--test", "nats_auth"], None),
+        (
+            "sidecar-cloud-unit",
+            [
+                "test",
+                "--locked",
+                "-p",
+                "sie-server-sidecar",
+                "--features",
+                "cloud-storage",
+                "--lib",
+                "--bins",
+                *sidecar_rest_args,
+            ],
+            cloud_target,
+        ),
+        (
+            "sidecar-cloud-doc",
+            ["test", "--locked", "-p", "sie-server-sidecar", "--features", "cloud-storage", "--doc"],
+            cloud_target,
+        ),
+        (
+            "sidecar-cloud-smoke",
+            [
+                "test",
+                "--locked",
+                "-p",
+                "sie-server-sidecar",
+                "--features",
+                "cloud-storage",
+                "--test",
+                "integration_smoke",
+            ],
+            cloud_target,
+        ),
+        (
+            "sidecar-cloud-nats-auth",
+            ["test", "--locked", "-p", "sie-server-sidecar", "--features", "cloud-storage", "--test", "nats_auth"],
             cloud_target,
         ),
         ("server-rust", ["test", "--locked", "--manifest-path", "packages/sie_server_rust/Cargo.toml"], None),
