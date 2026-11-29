@@ -29,9 +29,14 @@ if [[ "${SIE_PARALLEL_INTEGRATIONS:-}" == "1" ]]; then
   for dir in integrations/sie_{chroma,cognee,crewai,dspy,haystack,lancedb,langchain,llamaindex,qdrant,weaviate}/tests; do
     name=$(echo "$dir" | cut -d/ -f2)
     names+=("$name")
+    extra_pytest_args=()
+    if [[ "$name" == "sie_cognee" && -d /tmp/pytest-xdist/xdist ]]; then
+      extra_pytest_args=(-n 8 --dist loadscope)
+    fi
     (
       OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false \
-        mise exec -- uv run --frozen --project "${dir%/tests}" --no-sync pytest -c pyproject.toml "${dir}" -q \
+        PYTHONPATH="/tmp/pytest-xdist${PYTHONPATH:+:$PYTHONPATH}" \
+        mise exec -- uv run --frozen --project "${dir%/tests}" --no-sync pytest -c pyproject.toml "${dir}" -q ${extra_pytest_args[@]+"${extra_pytest_args[@]}"} \
         >"${log_dir}/${name}.log" 2>&1
     ) &
     pids+=("$!")

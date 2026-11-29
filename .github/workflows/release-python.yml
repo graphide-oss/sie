@@ -40,8 +40,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sie/uv
-          key: uv-cache-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: uv-cache-${{ runner.os }}-
+          key: uv-dist-v2-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          restore-keys: uv-dist-v2-${{ runner.os }}-
       - name: Validate source and optional release identity
         env:
           GH_TOKEN: ${{ github.token }}
