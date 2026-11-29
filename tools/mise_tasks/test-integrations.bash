@@ -31,7 +31,7 @@ if [[ "${SIE_PARALLEL_INTEGRATIONS:-}" == "1" ]]; then
     names+=("$name")
     extra_pytest_args=()
     if [[ "$name" == "sie_cognee" && -d /tmp/pytest-xdist/xdist ]]; then
-      extra_pytest_args=(-n 8 --dist loadscope)
+      extra_pytest_args=(-n 8 --dist worksteal)
     fi
     (
       OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false \

@@ -258,8 +258,6 @@ def main() -> None:
                 "SIE_CONFIG_READ_TOKEN": read_token,
             }
             config_url = start("config", image("sie-config"), env=config_env, port=8080)
-            wait_health(f"{config_url}/readyz")
-            catalog = require_read_scoped_catalog(config_url, read_token)
             worker_env = {
                 "SIE_POOL": "default",
                 "SIE_BUNDLE": "fake",
@@ -277,7 +275,15 @@ def main() -> None:
                 port=8080,
                 shared_ipc=True,
             )
-            wait_for_api(worker_url)
+            rust_url = start(
+                "rust",
+                f"{registry}/sie-server-rust:v0.0.0-cpu",
+                shared_ipc=True,
+                port=8080,
+                env={"SIE_IPC_SOCKET_PATH": "/var/run/sie/rust.sock", "SIE_DEVICE": "cpu"},
+            )
+            wait_health(f"{config_url}/readyz")
+            catalog = require_read_scoped_catalog(config_url, read_token)
             gateway_env = {
                 **nats_client_env("gateway"),
                 "SIE_CONFIG_SERVICE_URL": "http://config:8080",
@@ -295,6 +301,17 @@ def main() -> None:
                 command=("--port", "8080", "--host", "0.0.0.0"),
                 port=8080,
             )
+            mcp_url = start(
+                "mcp",
+                image("sie-mcp"),
+                env={
+                    "SIE_BASE_URL": "http://gateway:8080",
+                    "SIE_MCP_ALLOW_ANONYMOUS": "true",
+                    "SIE_MCP_OAUTH_ENABLED": "false",
+                },
+                port=8088,
+            )
+            wait_for_api(worker_url)
             sidecar_url = start(
                 "sidecar",
                 image("sie-server-sidecar"),
@@ -316,24 +333,7 @@ def main() -> None:
             wait_for_api(gateway_url)
             smoke_python(gateway_url)
             asyncio.run(assert_nats_refuses_anonymous(nats_url))
-            mcp_url = start(
-                "mcp",
-                image("sie-mcp"),
-                env={
-                    "SIE_BASE_URL": "http://gateway:8080",
-                    "SIE_MCP_ALLOW_ANONYMOUS": "true",
-                    "SIE_MCP_OAUTH_ENABLED": "false",
-                },
-                port=8088,
-            )
             wait_health(f"{mcp_url}/healthz")
-            rust_url = start(
-                "rust",
-                f"{registry}/sie-server-rust:v0.0.0-cpu",
-                shared_ipc=True,
-                port=8080,
-                env={"SIE_IPC_SOCKET_PATH": "/var/run/sie/rust.sock", "SIE_DEVICE": "cpu"},
-            )
             wait_health(f"{rust_url}/healthz")
             docker("exec", f"{network}-worker", "python", "-c", IPC_SMOKE)
             print(

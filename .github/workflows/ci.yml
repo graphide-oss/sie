@@ -78,7 +78,7 @@ jobs:
     runs-on: graphide-linux-x64-32
     timeout-minutes: 60
     env:
-      SIE_PYTEST_WORKERS: "16"
+      SIE_PYTEST_WORKERS: "24"
       SIE_PARALLEL_INTEGRATIONS: "1"
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -560,6 +560,7 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Restore BuildKit cache
+        id: buildx-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/buildx-cache
@@ -578,7 +579,10 @@ jobs:
           path: ~/.cache/sie/uv
           key: uv-full-v2-${{ runner.os }}-${{ hashFiles('uv.lock') }}
           restore-keys: uv-full-v2-${{ runner.os }}-
-      - run: mise run cpu-stack
+      - env:
+          SIE_DOCKER_CACHE_WRITE: ${{ steps.buildx-cache.outputs.cache-hit != 'true' && '1' || '0' }}
+          SIE_DOCKER_LOAD_UNCOMPRESSED: "1"
+        run: mise run cpu-stack
       - name: Preserve diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
